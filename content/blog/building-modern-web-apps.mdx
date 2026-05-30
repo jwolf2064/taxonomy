@@ -1,0 +1,354 @@
+---
+title: Building Modern Web Apps with Next.js and React Server Components
+description: A comprehensive guide to building performant, scalable web applications using Next.js 13, React Server Components, and modern tooling.
+image: /images/blog/blog-post-1.jpg
+date: "2023-04-15"
+authors:
+  - shadcn
+---
+
+The web development landscape is evolving rapidly. With the introduction of React Server Components and the Next.js App Router, we now have powerful new primitives for building fast, scalable applications. In this post, we'll explore how to leverage these tools effectively.
+
+## Getting Started
+
+Before diving into the code, let's set up our project. We'll use `create-next-app` with the App Router enabled:
+
+```bash
+npx create-next-app@latest my-app --typescript --tailwind --app
+cd my-app
+```
+
+This gives us a solid foundation with TypeScript, Tailwind CSS, and the new App Router out of the box.
+
+### Project Structure
+
+A well-organized project structure is crucial for maintainability. Here's a recommended layout:
+
+```
+├── app/
+│   ├── (auth)/
+│   │   ├── login/
+│   │   └── register/
+│   ├── (dashboard)/
+│   │   ├── layout.tsx
+│   │   └── page.tsx
+│   ├── api/
+│   ├── layout.tsx
+│   └── page.tsx
+├── components/
+│   ├── ui/
+│   └── shared/
+├── lib/
+│   ├── utils.ts
+│   └── validations.ts
+├── styles/
+└── types/
+```
+
+Notice how we use **route groups** (parenthesized folders) to organize related routes without affecting the URL structure.
+
+## React Server Components
+
+React Server Components (RSC) are a paradigm shift in how we think about rendering. They allow components to run exclusively on the server, reducing the JavaScript bundle sent to the client.
+
+### When to Use Server Components
+
+Server Components are ideal for:
+
+- **Data fetching**: Fetch data directly in the component without client-side state management
+- **Accessing backend resources**: Query databases, read files, or call internal APIs
+- **Keeping sensitive data on the server**: API keys, tokens, and other secrets never leave the server
+- **Reducing client-side JavaScript**: Large dependencies stay on the server
+
+### A Practical Example
+
+Here's a server component that fetches and displays a list of posts:
+
+```tsx
+// app/posts/page.tsx
+import { db } from "@/lib/db"
+
+interface Post {
+  id: string
+  title: string
+  content: string
+  createdAt: Date
+}
+
+export default async function PostsPage() {
+  const posts: Post[] = await db.post.findMany({
+    orderBy: { createdAt: "desc" },
+  })
+
+  return (
+    <div className="container py-10">
+      <h1 className="text-3xl font-bold mb-8">Posts</h1>
+      <div className="grid gap-6">
+        {posts.map((post) => (
+          <article key={post.id} className="rounded-lg border p-6">
+            <h2 className="text-xl font-semibold">{post.title}</h2>
+            <p className="mt-2 text-muted-foreground">{post.content}</p>
+            <time className="mt-4 text-sm text-muted-foreground">
+              {post.createdAt.toLocaleDateString()}
+            </time>
+          </article>
+        ))}
+      </div>
+    </div>
+  )
+}
+```
+
+No `useEffect`, no loading states to manage, no API routes to create — the data is fetched at render time on the server.
+
+## Data Fetching Patterns
+
+Next.js 13 introduces several powerful data fetching patterns that work seamlessly with server components.
+
+### Parallel Data Fetching
+
+When you need to fetch multiple independent datasets, run them in parallel:
+
+```typescript
+async function getUser(id: string) {
+  const res = await fetch(`https://api.example.com/users/${id}`)
+  return res.json()
+}
+
+async function getPosts(userId: string) {
+  const res = await fetch(`https://api.example.com/users/${userId}/posts`)
+  return res.json()
+}
+
+export default async function ProfilePage({
+  params,
+}: {
+  params: { id: string }
+}) {
+  // These requests run in parallel
+  const [user, posts] = await Promise.all([
+    getUser(params.id),
+    getPosts(params.id),
+  ])
+
+  return (
+    <div>
+      <h1>{user.name}</h1>
+      <PostList posts={posts} />
+    </div>
+  )
+}
+```
+
+### Caching and Revalidation
+
+Next.js extends the native `fetch` API to support caching and revalidation:
+
+```typescript
+// Cache indefinitely (default)
+fetch("https://api.example.com/data")
+
+// Revalidate every 60 seconds
+fetch("https://api.example.com/data", {
+  next: { revalidate: 60 },
+})
+
+// Never cache (always fresh)
+fetch("https://api.example.com/data", {
+  cache: "no-store",
+})
+```
+
+> **Tip:** Use `revalidate` for data that changes periodically (like blog posts or product listings) and `no-store` for data that must always be fresh (like shopping cart contents).
+
+## Styling with Tailwind CSS
+
+Tailwind CSS pairs beautifully with React components. Combined with tools like `class-variance-authority` (CVA), you can build a robust component system.
+
+### Building a Button Component with CVA
+
+```tsx
+import { cva, type VariantProps } from "class-variance-authority"
+
+import { cn } from "@/lib/utils"
+
+const buttonVariants = cva(
+  "inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50",
+  {
+    variants: {
+      variant: {
+        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        destructive:
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+        outline: "border border-input bg-background hover:bg-accent",
+        ghost: "hover:bg-accent hover:text-accent-foreground",
+      },
+      size: {
+        default: "h-10 px-4 py-2",
+        sm: "h-9 rounded-md px-3",
+        lg: "h-11 rounded-md px-8",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+      size: "default",
+    },
+  }
+)
+
+interface ButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
+    VariantProps<typeof buttonVariants> {}
+
+export function Button({ className, variant, size, ...props }: ButtonProps) {
+  return (
+    <button
+      className={cn(buttonVariants({ variant, size, className }))}
+      {...props}
+    />
+  )
+}
+```
+
+## Authentication
+
+Authentication is a critical part of most web applications. NextAuth.js provides a flexible, secure solution that integrates seamlessly with Next.js.
+
+### Setting Up NextAuth.js
+
+```typescript
+// lib/auth.ts
+
+import { PrismaAdapter } from "@next-auth/prisma-adapter"
+import { NextAuthOptions } from "next-auth"
+import GitHubProvider from "next-auth/providers/github"
+
+import { db } from "@/lib/db"
+
+export const authOptions: NextAuthOptions = {
+  adapter: PrismaAdapter(db),
+  providers: [
+    GitHubProvider({
+      clientId: process.env.GITHUB_CLIENT_ID!,
+      clientSecret: process.env.GITHUB_CLIENT_SECRET!,
+    }),
+  ],
+  session: {
+    strategy: "jwt",
+  },
+  pages: {
+    signIn: "/login",
+  },
+}
+```
+
+### Protecting Routes with Middleware
+
+Use Next.js middleware to protect routes at the edge:
+
+```typescript
+// middleware.ts
+import { withAuth } from "next-auth/middleware"
+
+export default withAuth({
+  pages: {
+    signIn: "/login",
+  },
+})
+
+export const config = {
+  matcher: ["/dashboard/:path*", "/editor/:path*"],
+}
+```
+
+## Testing
+
+A comprehensive testing strategy ensures your application works correctly across changes.
+
+### Unit Testing with Vitest
+
+```typescript
+import { describe, expect, it } from "vitest"
+
+import { cn, formatDate } from "@/lib/utils"
+
+describe("formatDate", () => {
+  it("should format a date string correctly", () => {
+    const result = formatDate("2023-01-15")
+    expect(result).toBe("January 15, 2023")
+  })
+
+  it("should handle invalid dates gracefully", () => {
+    const result = formatDate("invalid")
+    expect(result).toBe("Invalid Date")
+  })
+})
+
+describe("cn", () => {
+  it("should merge class names", () => {
+    const result = cn("text-sm", "font-bold", "text-lg")
+    expect(result).toBe("font-bold text-lg")
+  })
+})
+```
+
+### Integration Testing with Playwright
+
+```typescript
+import { expect, test } from "@playwright/test"
+
+test("should navigate to the blog page", async ({ page }) => {
+  await page.goto("/")
+  await page.click('text="Blog"')
+  await expect(page).toHaveURL("/blog")
+  await expect(page.locator("h1")).toContainText("Blog")
+})
+
+test("should render blog post with syntax highlighting", async ({ page }) => {
+  await page.goto("/blog/building-modern-web-apps")
+  await expect(page.locator("pre code")).toBeVisible()
+  await expect(page.locator("[data-rehype-pretty-code-fragment]")).toHaveCount({
+    min: 1,
+  })
+})
+```
+
+## Deployment
+
+Deploying a Next.js application is straightforward with Vercel, but you have other options too.
+
+### Environment Variables
+
+Always manage your environment variables carefully:
+
+| Variable               | Description                | Required   |
+| ---------------------- | -------------------------- | ---------- |
+| `DATABASE_URL`         | Database connection string | Yes        |
+| `NEXTAUTH_SECRET`      | Secret for NextAuth.js     | Yes        |
+| `NEXTAUTH_URL`         | Canonical URL of the site  | Production |
+| `GITHUB_CLIENT_ID`     | GitHub OAuth App ID        | Yes        |
+| `GITHUB_CLIENT_SECRET` | GitHub OAuth App Secret    | Yes        |
+
+### Performance Checklist
+
+Before deploying to production, verify these items:
+
+1. **Bundle size**: Use `@next/bundle-analyzer` to check for large dependencies
+2. **Image optimization**: Ensure all images use `next/image` with proper `width` and `height`
+3. **Font loading**: Use `next/font` for optimal font loading
+4. **Metadata**: Verify all pages have proper `<title>` and `<meta>` tags
+5. **Core Web Vitals**: Test with Lighthouse and address any issues
+
+## Conclusion
+
+Building modern web applications with Next.js and React Server Components opens up exciting possibilities. The combination of server-first rendering, powerful data fetching patterns, and excellent developer experience makes it a compelling choice for projects of all sizes.
+
+The key takeaways are:
+
+- **Server Components** reduce client-side JavaScript and simplify data fetching
+- **Parallel data fetching** with `Promise.all` improves performance
+- **Tailwind CSS with CVA** creates maintainable, type-safe component styles
+- **NextAuth.js** provides flexible, secure authentication
+- **Testing at multiple levels** ensures reliability
+
+Start building, experiment with these patterns, and share what you learn with the community.
